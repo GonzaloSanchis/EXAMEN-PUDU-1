@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PUDU T300 — Control VDA5050 sobre MQTT</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot" id="conn-dot"></span>
+      <div>
+        <h1>PUDU T300 · Control VDA5050</h1>
+        <small id="broker-info">Broker: 10.10.70.180:1883</small>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn btn-small hidden" id="btn-home">Cambiar Perfil</button>
+      <label class="safe-toggle hidden" id="safe-toggle-wrap">
+        <input type="checkbox" id="safe-mode" checked />
+        <span>Modo Seguro</span>
+      </label>
+      <span class="badge" id="robot-conn-badge">OFFLINE</span>
+    </div>
+  </header>
+
+  <!-- PANTALLA 1: INICIO -->
+  <section id="screen-home" class="home-screen">
+    <div class="home-card">
+      <h2>Selecciona tu perfil de operación</h2>
+      <p>Elige la vista adaptada a tu tarea con el robot PUDU T300.</p>
+      <div class="role-grid">
+        <button class="role-btn" id="choose-casual">
+          <span class="role-icon">🧑‍🔧</span>
+          <strong>USUARIO CASUAL</strong>
+          <small>Operación básica: estado, mapa, elevación y envío a puntos.</small>
+        </button>
+        <button class="role-btn role-expert" id="choose-expert">
+          <span class="role-icon">🛠️</span>
+          <strong>USUARIO EXPERTO</strong>
+          <small>Control completo, consola de acciones/fallos y trazas MQTT en vivo.</small>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- PANTALLA 2: USUARIO CASUAL -->
+  <main id="screen-casual" class="grid hidden">
+    <section class="card">
+      <h2>Estado del Robot</h2>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <span class="label">Batería</span>
+          <strong id="c-battery">-- %</strong>
+          <small id="c-charging">Cargando: --</small>
+        </div>
+        <div class="kpi">
+          <span class="label">Modo de Operación</span>
+          <strong id="c-mode">--</strong>
+          <small id="c-driving">En movimiento: --</small>
+        </div>
+        <div class="kpi">
+          <span class="label">Orden / Nodo</span>
+          <strong id="c-order">--</strong>
+          <small id="c-last-node">Último nodo: --</small>
+        </div>
+        <div class="kpi">
+          <span class="label">Posición (X, Y)</span>
+          <strong id="c-xy">--</strong>
+          <small id="c-map">Mapa: --</small>
+        </div>
+      </div>
+
+      <div id="casual-manual-banner" class="manual-banner hidden">
+        ⚠️ Robot en modo <strong>MANUAL</strong>: esperando a modo automático para ejecutar órdenes.
+      </div>
+
+      <div class="control-block">
+        <h3>Plataforma Elevadora</h3>
+        <div class="lift-controls">
+          <button class="btn btn-lift casual-cmd" id="c-btn-pick">▲ Elevar (pick)</button>
+          <button class="btn btn-lift casual-cmd" id="c-btn-drop">▼ Descender (drop)</button>
+        </div>
+      </div>
+
+      <div class="control-block">
+        <h3>Ir a Punto</h3>
+        <div class="node-buttons" id="c-node-buttons"></div>
+      </div>
+
+      <div class="control-block">
+        <h3>Parada / Pausa</h3>
+        <div class="action-buttons">
+          <button class="btn btn-warn casual-cmd" id="c-btn-pause">Pausar</button>
+          <button class="btn btn-ok casual-cmd" id="c-btn-resume">Reanudar</button>
+          <button class="btn btn-danger casual-cmd" id="c-btn-cancel">Cancelar Orden</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card map-card">
+      <h2>Mapa en Tiempo Real</h2>
+      <canvas id="c-map-canvas" width="520" height="360"></canvas>
+      <small class="hint">Posición en vivo (x, y, θ) sobre el mapa del escenario.</small>
+    </section>
+  </main>
+
+  <!-- PANTALLA 3: USUARIO EXPERTO -->
+  <main id="screen-expert" class="grid hidden">
+    <section class="card telemetry-card">
+      <h2>Telemetría Técnica</h2>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <span class="label">Batería</span>
+          <strong id="val-battery">-- %</strong>
+          <small id="val-charging">Cargando: --</small>
+        </div>
+        <div class="kpi">
+          <span class="label">Modo / Estado</span>
+          <strong id="val-mode">--</strong>
+          <small id="val-driving">Conduciendo: -- | Pausa: --</small>
+        </div>
+        <div class="kpi">
+          <span class="label">Seguridad (eStop)</span>
+          <strong id="val-estop">--</strong>
+          <small id="val-field">Campo: --</small>
+        </div>
+        <div class="kpi">
+          <span class="label">Orden Activa</span>
+          <strong id="val-order">--</strong>
+          <small id="val-last-node">Último nodo: --</small>
+        </div>
+      </div>
+
+      <div class="coords-bar">
+        <span><strong>Mapa:</strong> <code id="val-map">--</code></span>
+        <span><strong>X:</strong> <code id="val-x">--</code></span>
+        <span><strong>Y:</strong> <code id="val-y">--</code></span>
+        <span><strong>Theta:</strong> <code id="val-theta">--</code> rad</span>
+      </div>
+
+      <div class="subpanel">
+        <h3>Consola de Acciones / Fallos del Robot</h3>
+        <div id="val-actions" class="mono-box empty">Sin acciones activas</div>
+        <div id="val-errors" class="mono-box empty">Sin errores</div>
+      </div>
+    </section>
+
+    <section class="card map-card">
+      <h2>Vista 2D Esquemática</h2>
+      <canvas id="map-canvas" width="520" height="360"></canvas>
+      <small class="hint">Posición en vivo (x, y, θ) y nodos de referencia del escenario.</small>
+    </section>
+
+    <section class="card control-card">
+      <h2>Control Avanzado</h2>
+      <div class="control-block">
+        <h3>Plataforma Elevadora (WTIDL1)</h3>
+        <div class="lift-controls">
+          <button class="btn btn-lift" id="btn-pick">▲ Elevar (pick)</button>
+          <button class="btn btn-lift" id="btn-drop">▼ Descender (drop)</button>
+        </div>
+      </div>
+
+      <div class="control-block">
+        <h3>Órdenes de Movimiento (Nodos)</h3>
+        <div class="node-buttons" id="node-buttons"></div>
+        <form id="custom-order-form" class="inline-form">
+          <input type="text" id="custom-node" placeholder="Nuevo nodo (ej. est_03_cog)" required />
+          <button type="submit" class="btn btn-primary">Enviar Orden</button>
+        </form>
+      </div>
+
+      <div class="control-block">
+        <h3>Acciones Instantáneas</h3>
+        <div class="action-buttons">
+          <button class="btn btn-warn" id="btn-pause">Pausar (startPause)</button>
+          <button class="btn btn-ok" id="btn-resume">Reanudar (stopPause)</button>
+          <button class="btn btn-danger" id="btn-cancel">Cancelar Orden (cancelOrder)</button>
+        </div>
+        <form id="switch-map-form" class="inline-form">
+          <input type="text" id="map-id-input" placeholder="mapId (ej. 0#0#MapaEquipo03)" />
+          <button type="submit" class="btn">switchMap</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="card console-card">
+      <div class="console-header">
+        <h2>Consola MQTT en Vivo</h2>
+        <button class="btn btn-small" id="btn-clear-log">Limpiar</button>
+      </div>
+      <div id="mqtt-console" class="console-log"></div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
